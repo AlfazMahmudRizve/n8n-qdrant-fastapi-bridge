@@ -1,0 +1,52 @@
+version: "3.8"
+
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.9.2
+    container_name: qdrant-engine
+    restart: unless-stopped
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    environment:
+      - QDRANT__SERVICE__GRPC_PORT=6334
+      - QDRANT__STORAGE__ON_DISK_PAYLOAD=true
+    volumes:
+      - qdrant_data:/qdrant/storage
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:6333/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    networks:
+      - n8n_rag_net
+
+  fastapi-bridge:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: n8n-qdrant-bridge
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - QDRANT_HOST=qdrant
+      - QDRANT_PORT=6333
+      - QDRANT_DEFAULT_COLLECTION=knowledge_base
+      - EMBEDDING_PROVIDER=fastembed
+      - EMBEDDING_MODEL=BAAI/bge-small-en-v1.5
+      - EMBEDDING_DIMENSION=384
+      - API_BEARER_TOKEN=${API_BEARER_TOKEN:-secret_bridge_token}
+    depends_on:
+      qdrant:
+        condition: service_healthy
+    networks:
+      - n8n_rag_net
+
+volumes:
+  qdrant_data:
+    driver: local
+
+networks:
+  n8n_rag_net:
+    driver: bridge
